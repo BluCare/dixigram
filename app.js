@@ -769,7 +769,7 @@ PAGES[''] = function () {
   publicShell(
     '<section class="hero">' +
       '<div class="hero-text">' +
-        '<h1>Belajar grammar dan vocabulary bahasa Inggris, dari A1 sampai C2.</h1>' +
+        '<h1>Belajar <span class="hl-g">grammar</span> dan <span class="hl-v">vocabulary</span> bahasa Inggris, dari A1 sampai C2.</h1>' +
         '<p class="lead">' + total + ' modul bertahap, kuis yang dinilai otomatis, dan placement test yang menentukan dari mana Anda mulai. Gratis untuk dipelajari.</p>' +
         '<div class="hero-cta">' +
           (open ? '<button class="btn primary lg" data-go="register">Daftar dan mulai belajar</button>' : '') +

@@ -257,6 +257,8 @@ textarea.mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size
 .public-foot { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: .5rem; padding: 2rem 1rem; color: var(--muted); font-size: .85rem; margin-top: auto; }
 .hero { display: grid; grid-template-columns: 1.05fr .95fr; gap: 3.5rem; align-items: center; max-width: 1180px; margin: 0 auto; padding: 4.5rem 1.5rem 3.5rem; }
 .hero h1 { font-size: clamp(2.1rem, 4.6vw, 3.5rem); line-height: 1.06; margin: 0 0 1.1rem; letter-spacing: -.035em; font-weight: 800; max-width: 15ch; }
+.hero .hl-g { color: var(--brand); }
+.hero .hl-v { color: var(--vocab); }
 .hero p.lead { font-size: 1.1rem; color: var(--muted); max-width: 52ch; }
 .hero-cta { display: flex; flex-wrap: wrap; gap: .7rem; margin: 1.6rem 0 1rem; }
 .hero-facts { display: flex; gap: 2rem; margin: 1.8rem 0 0; padding: 1.1rem 0 0; border-top: 1px solid var(--border); }
