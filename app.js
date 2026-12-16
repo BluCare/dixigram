@@ -1,6 +1,7 @@
-/*! DIXIGRAM v1.0.0 — English Grammar & Vocabulary (CEFR A1–C2) */
+/*! DIXIGRAM v1.7.0 — English Grammar & Vocabulary (CEFR A1–C2) */
 (function () {
 'use strict';
+var APP_VERSION = '1.7.0';
 /* DIXIGRAM — tiny, safe Markdown renderer (shared by server PDF and browser).
    Supports: ### headings, paragraphs, **bold**, *italic*, `code`, ~~strike~~,
    - bullet lists, 1. numbered lists, | tables |, > callouts. All HTML is escaped first. */
@@ -61,6 +62,7 @@ function dxMarkdown(md) {
  * DIXIGRAM — frontend core (config, API, state, UI helpers, protection, router)
  * ============================================================ */
 var CFG = window.DIXI_CONFIG || {};
+var VERSION = (typeof APP_VERSION !== 'undefined') ? APP_VERSION : '1.7.0';
 var IS_GAS = !!(window.google && google.script && google.script.run);
 var LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
 var LEVEL_NAMES = { A1: 'Beginner', A2: 'Elementary', B1: 'Intermediate', B2: 'Upper Intermediate', C1: 'Advanced', C2: 'Proficiency' };
@@ -203,6 +205,9 @@ var ICONS = {
   upload: '<path d="M12 20V9"/><path d="m7 13 5-5 5 5"/><path d="M5 4h14"/>',
   shield: '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+  pin: '<path d="M12 21s-7-6.1-7-11.5a7 7 0 0 1 14 0C19 14.9 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+  calendar: '<rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+  pen: '<path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z"/><path d="M14 7l3 3"/>',
   target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
   layers: '<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>',
   list: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
@@ -270,7 +275,7 @@ function setBusy(btn, busy, text) {
 function loadingView(text) { return '<div class="loading-view"><div class="loader"></div><p>' + esc(text || 'Memuat...') + '</p></div>'; }
 function errorView(msg, retry) {
   return '<div class="empty-state">' + icon('alert', 'big') + '<h3>Ups, ada masalah</h3><p>' + esc(msg) + '</p>' +
-    (retry ? '<button class="btn primary" onclick="DX.refresh()">' + icon('refresh') + ' Coba lagi</button>' : '') + '</div>';
+    (retry ? '<button class="btn primary" data-refresh>' + icon('refresh') + ' Coba lagi</button>' : '') + '</div>';
 }
 
 /* ---------- theme ---------- */
@@ -302,7 +307,8 @@ function toggleFullscreen() {
 
 /* ---------- content protection (anti-copy, anti right-click, anti screenshot, anti tab switch) ---------- */
 var Guard = {
-  enabled: false, quiz: false, switches: 0, maxSwitches: 3, onLimit: null, onSwitch: null,
+  enabled: false, lastToast: 0,
+  say: function (msg) { var now = Date.now(); if (now - this.lastToast > 2500) { this.lastToast = now; toast(msg, 'warn'); } }, quiz: false, switches: 0, maxSwitches: 3, onLimit: null, onSwitch: null,
   allowed: function (t) { return !!(t && t.closest && t.closest('[data-allow-clipboard], .admin-area')); },
   isField: function (t) { return !!(t && t.closest && t.closest('input, textarea, select, [contenteditable="true"]')); },
   init: function () {
@@ -312,7 +318,7 @@ var Guard = {
       document.addEventListener(ev, function (e) {
         if (!g.enabled || g.allowed(e.target)) return;
         e.preventDefault();
-        toast('Menyalin dan menempel dinonaktifkan untuk melindungi materi.', 'warn');
+        g.say('Menyalin dan menempel dinonaktifkan untuk melindungi materi.');
       });
     });
     document.addEventListener('selectstart', function (e) { if (g.enabled && !g.isField(e.target) && !g.allowed(e.target)) e.preventDefault(); });
@@ -322,8 +328,8 @@ var Guard = {
       var k = (e.key || '').toLowerCase();
       var mod = e.ctrlKey || e.metaKey;
       var blocked = (mod && ['c', 'x', 'v', 'a', 's', 'p', 'u'].indexOf(k) >= 0) || k === 'f12' ||
-        (mod && e.shiftKey && ['i', 'j', 'c', 's'].indexOf(k) >= 0) || (e.metaKey && e.shiftKey && ['3', '4', '5'].indexOf(k) >= 0);
-      if (blocked) { e.preventDefault(); e.stopPropagation(); toast('Pintasan ini dinonaktifkan.', 'warn'); }
+        (mod && e.shiftKey && ['i', 'j', 'c', 'k', 's', 'e', 'm'].indexOf(k) >= 0) || (e.metaKey && e.altKey && ['i', 'j', 'c', 'u'].indexOf(k) >= 0) || (e.metaKey && e.shiftKey && ['3', '4', '5'].indexOf(k) >= 0);
+      if (blocked) { e.preventDefault(); e.stopPropagation(); g.say('Pintasan ini dinonaktifkan.'); }
       if (k === 'printscreen') { e.preventDefault(); g.flash(); }
     }, true);
     document.addEventListener('keyup', function (e) {
@@ -345,7 +351,7 @@ var Guard = {
     if (this.maxSwitches > 0 && this.switches >= this.maxSwitches && this.onLimit) this.onLimit();
   },
   shield: function (on) { var s = $('#shield'); if (s) s.classList.toggle('show', !!on); },
-  flash: function () { this.shield(true); var g = this; setTimeout(function () { g.shield(false); }, 1500); toast('Tangkapan layar tidak diizinkan.', 'warn'); },
+  flash: function () { this.shield(true); var g = this; setTimeout(function () { g.shield(false); }, 1500); this.say('Tangkapan layar tidak diizinkan.'); },
   startQuiz: function (max, onSwitch, onLimit) { this.quiz = true; this.switches = 0; this.maxSwitches = max; this.onSwitch = onSwitch; this.onLimit = onLimit; },
   stopQuiz: function () { this.quiz = false; this.onLimit = null; this.onSwitch = null; },
   setEnabled: function (on) { this.enabled = !!on; document.body.classList.toggle('protected', this.enabled); }
@@ -387,6 +393,111 @@ function speak(text) {
     if (v.length) u.voice = v.filter(function (x) { return /GB/i.test(x.lang); })[0] || v[0];
     speechSynthesis.speak(u);
   } catch (e) {}
+}
+
+/* ---------- header info: digital clock, day + date, location ----------
+   The location is read on this device only (GPS, or the network when GPS is not allowed)
+   and is never sent to the DIXIGRAM server. */
+var HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+var BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+function tzLabel(d) {
+  var off = -(d || new Date()).getTimezoneOffset() / 60;
+  return off === 7 ? 'WIB' : off === 8 ? 'WITA' : off === 9 ? 'WIT' : 'GMT' + (off >= 0 ? '+' : '') + off;
+}
+function pad2(n) { return (n < 10 ? '0' : '') + n; }
+function headerInfo() {
+  return '<div class="hinfo" role="group" aria-label="Waktu dan lokasi">' +
+    '<span class="hi-clock" title="Jam sekarang">' + icon('clock') + '<b data-hi="time">--:--:--</b><small data-hi="tz"></small></span>' +
+    '<span class="hi-date" title="Hari dan tanggal">' + icon('calendar') + '<b class="long" data-hi="date"></b><b class="short" data-hi="dshort"></b></span>' +
+    '<button type="button" class="hi-loc" data-loc title="Lokasi Anda (ketuk untuk memperbarui)">' + icon('pin') + '<b class="long" data-hi="loc">' + esc(Geo.text()) + '</b><b class="short" data-hi="city">' + esc(Geo.text().split(', ')[0]) + '</b></button>' +
+  '</div>';
+}
+var HeaderInfo = {
+  timer: null,
+  start: function () {
+    if (this.timer) return;
+    var self = this;
+    setTimeout(function () { self.paint(); self.timer = setInterval(function () { self.paint(); }, 1000); }, 1000 - (Date.now() % 1000));
+  },
+  paint: function () {
+    var d = new Date();
+    var set = function (k, v) { $$('[data-hi="' + k + '"]').forEach(function (el) { if (el.textContent !== v) el.textContent = v; }); };
+    set('time', pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds()));
+    set('tz', tzLabel(d));
+    set('date', HARI[d.getDay()] + ', ' + d.getDate() + ' ' + BULAN[d.getMonth()] + ' ' + d.getFullYear());
+    set('dshort', HARI[d.getDay()].slice(0, 3) + ', ' + d.getDate() + ' ' + BULAN[d.getMonth()].slice(0, 3));
+    set('loc', Geo.text());
+    set('city', Geo.text().split(', ')[0]);
+    $$('[data-loc]').forEach(function (b) { b.title = Geo.title(); });
+  }
+};
+var Geo = {
+  st: null, busy: false,
+  text: function () { return this.st ? this.st.label : (this.busy ? 'Mencari lokasi...' : 'Lokasi'); },
+  title: function () {
+    if (!this.st) return 'Ketuk untuk menampilkan lokasi Anda';
+    return (this.st.src === 'gps' ? 'Lokasi dari GPS perangkat' : this.st.src === 'ip' ? 'Perkiraan lokasi dari jaringan (izin GPS tidak diberikan)' : 'Zona waktu perangkat') + '. Ketuk untuk memperbarui. Lokasi tidak dikirim ke server DIXIGRAM.';
+  },
+  set: function (label, src) { this.st = { label: label, src: src }; this.busy = false; store.set('geo', JSON.stringify(this.st), true); HeaderInfo.paint(); },
+  init: function () {
+    var c = store.get('geo', true);
+    if (c) { try { this.st = JSON.parse(c); return; } catch (e) {} }
+    this.locate();
+  },
+  refresh: function () { store.del('geo', true); this.st = null; this.locate(true); HeaderInfo.paint(); },
+  locate: function (manual) {
+    var self = this;
+    if (self.busy) return;
+    self.busy = true;
+    var viaGps = function () {
+      navigator.geolocation.getCurrentPosition(function (p) { self.reverse(p.coords.latitude, p.coords.longitude); },
+        function () { self.viaIp(); }, { enableHighAccuracy: false, timeout: 12000, maximumAge: 600000 });
+    };
+    if (!navigator.geolocation || !window.isSecureContext) return self.viaIp();
+    if (navigator.permissions && navigator.permissions.query && !manual) {
+      navigator.permissions.query({ name: 'geolocation' }).then(function (r) { if (r.state === 'denied') self.viaIp(); else viaGps(); }).catch(viaGps);
+    } else viaGps();
+  },
+  place: function (j) {
+    var city = j.city || j.locality || '', region = j.principalSubdivision || '';
+    city = city.replace(/^(Kota|Kabupaten)\s+/i, '');
+    var parts = [city, region].filter(function (x, i, a) { return x && a.indexOf(x) === i; });
+    if (!parts.length && j.countryName) parts.push(j.countryName);
+    return parts.join(', ');
+  },
+  reverse: function (lat, lon) {
+    var self = this;
+    fetch('https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=' + lat + '&longitude=' + lon + '&localityLanguage=id')
+      .then(function (r) { return r.json(); })
+      .then(function (j) { self.set(self.place(j) || (lat.toFixed(3) + ', ' + lon.toFixed(3)), 'gps'); })
+      .catch(function () { self.set(lat.toFixed(3) + ', ' + lon.toFixed(3), 'gps'); });
+  },
+  viaIp: function () {
+    var self = this;
+    fetch('https://api.bigdatacloud.net/data/reverse-geocode-client?localityLanguage=id')
+      .then(function (r) { return r.json(); })
+      .then(function (j) { var p = self.place(j); self.set(p ? '± ' + p : self.zone(), p ? 'ip' : 'tz'); })
+      .catch(function () { self.set(self.zone(), 'tz'); });
+  },
+  zone: function () { var t = tzLabel(); return t === 'WIB' ? 'Indonesia Barat' : t === 'WITA' ? 'Indonesia Tengah' : t === 'WIT' ? 'Indonesia Timur' : t; }
+};
+
+/* ---------- small celebration when a quiz is passed (skipped for reduced motion) ---------- */
+function confetti() {
+  if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  var c = document.createElement('canvas');
+  c.id = 'confetti'; document.body.appendChild(c);
+  var w = c.width = innerWidth, h = c.height = innerHeight, x = c.getContext('2d');
+  var colors = ['#003CB4', '#FFD84D', '#E8590C', '#0F9D6B', '#2F6FE4'];
+  var parts = [];
+  for (var i = 0; i < 90; i++) parts.push({ x: w / 2 + (Math.random() - .5) * w * .3, y: h * .35, vx: (Math.random() - .5) * 9, vy: -Math.random() * 9 - 3, r: Math.random() * 6 + 3, a: Math.random() * 6, c: colors[i % colors.length] });
+  var t0 = performance.now();
+  (function frame(t) {
+    var k = (t - t0) / 1000;
+    x.clearRect(0, 0, w, h);
+    parts.forEach(function (p) { p.vy += .32; p.x += p.vx; p.y += p.vy; p.a += .1; x.save(); x.translate(p.x, p.y); x.rotate(p.a); x.globalAlpha = Math.max(0, 1 - k / 1.8); x.fillStyle = p.c; x.fillRect(-p.r / 2, -p.r / 4, p.r, p.r / 2); x.restore(); });
+    if (k < 1.8) requestAnimationFrame(frame); else c.remove();
+  })(t0);
 }
 
 /* ---------- router ---------- */
@@ -457,6 +568,7 @@ function shell(content, opts) {
         '<nav class="side-nav">' + nav.map(function (n) {
           return '<a href="javascript:void(0)" data-go="' + n.r + '" class="nav-item ' + (active(n.r) ? 'active' : '') + '">' + icon(n.icon) + '<span>' + n.label + '</span></a>';
         }).join('') + '</nav>' +
+        (u.placement_level ? '<div class="side-level lv-' + u.placement_level + '"><small>Level awal Anda</small><span class="lv-dot">' + u.placement_level + '</span> <b>' + LEVEL_NAMES[u.placement_level] + '</b></div>' : '<div class="side-level"><small>Level awal</small><a href="javascript:void(0)" data-go="placement" class="link-btn">' + icon('target') + ' Ikuti placement test</a></div>') +
         '<div class="side-foot"><a href="javascript:void(0)" data-go="profile" class="nav-item ' + (r === 'profile' ? 'active' : '') + '"><span class="avatar sm">' + esc(initials(u.name)) + '</span><span class="truncate">' + esc(u.name || '') + '</span></a></div>' +
       '</aside>') +
     '<div class="main-col">' +
@@ -464,6 +576,7 @@ function shell(content, opts) {
         (opts.focus ? '' : '<button class="brand-btn mobile-only" data-logo aria-label="DIXIGRAM">' + logoImg('logo') + '</button>') +
         (opts.back ? '<button class="icon-btn" data-back aria-label="Kembali">' + icon('left') + '</button>' : '') +
         '<div class="topbar-title"><h1>' + esc(opts.title || '') + '</h1>' + (opts.subtitle ? '<p>' + esc(opts.subtitle) + '</p>' : '') + '</div>' +
+        headerInfo() +
         '<div class="topbar-actions">' + (opts.actions || '') +
           '<button class="icon-btn" id="menu-btn" aria-label="Menu">' + icon('dots') + '</button></div>' +
       '</header>' +
@@ -482,13 +595,14 @@ function publicShell(content) {
     '<div class="public-shell">' +
       '<header class="public-top glass">' +
         '<button class="brand-btn" data-logo aria-label="DIXIGRAM">' + logoImg('logo') + '<span class="brand-name">DIXIGRAM</span></button>' +
+        headerInfo() +
         '<div class="topbar-actions">' +
           (S.route.name !== 'login' ? '<button class="btn ghost sm" data-go="login">Masuk</button>' : '') +
           (S.route.name !== 'register' && (!S.pub || S.pub.registration_open) ? '<button class="btn primary sm" data-go="register">Daftar gratis</button>' : '') +
           '<button class="icon-btn" id="menu-btn" aria-label="Menu">' + icon('dots') + '</button>' +
         '</div>' +
       '</header>' + content +
-      '<footer class="public-foot">' + logoImg('logo xs') + '<span>DIXIGRAM · BeeComp Group · ' + new Date().getFullYear() + '</span></footer>' +
+      '<footer class="public-foot">' + logoImg('logo xs') + '<span>DIXIGRAM v' + VERSION + '</span><span class="muted">BeeComp Group, ' + new Date().getFullYear() + '</span></footer>' +
     '</div>';
   bindShell();
 }
@@ -497,6 +611,9 @@ function bindShell() {
   $$('[data-go]').forEach(function (a) { a.addEventListener('click', function (e) { e.preventDefault(); go(a.getAttribute('data-go')); }); });
   $$('[data-logo]').forEach(function (b) { b.addEventListener('click', logoTapped); });
   $$('[data-back]').forEach(function (b) { b.addEventListener('click', function () { back(); }); });
+  $$('[data-refresh]').forEach(function (b) { b.addEventListener('click', function () { DX.refresh(); }); });
+  $$('[data-loc]').forEach(function (b) { b.addEventListener('click', function () { Geo.refresh(); }); });
+  HeaderInfo.paint();
   var mb = $('#menu-btn');
   if (mb) mb.addEventListener('click', function (e) { e.stopPropagation(); toggleMenu(mb); });
 }
@@ -521,11 +638,13 @@ function toggleMenu(anchor) {
   items.push(['sep']);
   items.push(['about', 'info', 'Tentang DIXIGRAM']);
   if (S.token) items.push(['logout', 'logout', 'Keluar']);
+  items.push(['ver']);
   var m = document.createElement('div');
   m.id = 'dot-menu';
   m.className = 'dot-menu glass';
   m.innerHTML = items.map(function (it) {
     if (it[0] === 'sep') return '<div class="sep"></div>';
+    if (it[0] === 'ver') return '<div class="ver">DIXIGRAM v' + VERSION + '</div>';
     return '<button data-m="' + it[0] + '" class="' + (it[0] === 'logout' ? 'danger' : '') + '">' + icon(it[1]) + '<span>' + it[2] + '</span></button>';
   }).join('');
   document.body.appendChild(m);
@@ -551,7 +670,7 @@ function showAbout() {
   modal({
     title: 'Tentang DIXIGRAM', size: 'sm',
     body: '<div class="about">' + logoImg('logo lg') + '<h2>DIXIGRAM</h2><p>Platform belajar Grammar & Vocabulary bahasa Inggris dari CEFR A1 sampai C2: 120 modul, kuis interaktif, dan pelacakan progres.</p>' +
-      '<p class="muted">Versi 1.1.1 · BeeComp Group</p></div>'
+      '<span class="ver-tag">Versi ' + VERSION + '</span><p class="muted small" style="margin-top:.8rem">BeeComp Group</p></div>'
   });
 }
 
@@ -594,7 +713,13 @@ function renderSetupNeeded() {
 
 /* ---------- boot ---------- */
 function boot() {
+  // refuse to run inside someone else's frame (clickjacking); the Apps Script frame is Google's own
+  if (!IS_GAS && window.top !== window.self) {
+    try { window.top.location.href = window.location.href; } catch (e) { document.body.innerHTML = ''; return; }
+  }
   applyTheme();
+  HeaderInfo.start();
+  Geo.init();
   if (window.matchMedia) {
     try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () { if ((store.get('theme') || 'system') === 'system') { applyTheme('system'); updateWatermark(); } }); } catch (e) {}
   }
@@ -614,7 +739,8 @@ function boot() {
     if (IS_GAS) S.route = { name: S.token ? 'dashboard' : '', params: [] };
     render();
   }).catch(function (e) {
-    $('#app').innerHTML = '<div class="setup-needed">' + errorView(e.message, false) + '<button class="btn primary" onclick="location.reload()">Muat ulang</button></div>';
+    $('#app').innerHTML = '<div class="setup-needed">' + errorView(e.message, false) + '<button class="btn primary" id="boot-reload">Muat ulang</button></div>';
+    $('#boot-reload').addEventListener('click', function () { location.reload(); });
   });
 }
 
@@ -626,49 +752,49 @@ var PAGES = {};
 /* ---------------- LANDING ---------------- */
 PAGES[''] = function () {
   var per = (S.pub && S.pub.modules_per_level) || {};
-  var levelCards = LEVELS.map(function (l, i) {
+  var total = (S.pub && S.pub.total_modules) || 120;
+  var stairs = LEVELS.map(function (l, i) {
     var n = per[l] || 0;
-    return '<div class="level-card lv-' + l + '"><div class="lv-badge">' + l + '</div><h4>' + LEVEL_NAMES[l] + '</h4><p>' + LEVEL_DESC[l] + '</p>' +
-      '<div class="lv-meta"><span>' + (n ? n + ' modul tersedia' : 'Segera hadir') + '</span><span>10 G · 10 V</span></div></div>';
+    return '<li class="stair lv-' + l + '" style="--i:' + i + '"><b>' + l + '</b><span>' + LEVEL_NAMES[l] + '</span><p>' + LEVEL_DESC[l] + '</p><small>' + (n ? n + ' modul' : 'Segera hadir') + '</small></li>';
   }).join('');
-  var benefits = [
-    ['layers', '120 modul terstruktur', '60 Grammar dan 60 Vocabulary, tersusun dari A1 sampai C2 tanpa topik berulang.'],
-    ['target', 'Placement test CEFR', 'Mulai dari level yang tepat. Tidak perlu mengulang materi yang sudah Anda kuasai.'],
-    ['check', 'Kuis & umpan balik instan', 'Minimal 10 soal per modul, 8 jenis soal, lengkap dengan pembahasan.'],
-    ['chart', 'Pantau progres', 'Dashboard nilai, waktu belajar, streak, dan progres per level.'],
-    ['volume', 'Penjelasan dwibahasa', 'Materi dalam bahasa Inggris sederhana dengan catatan bahasa Indonesia.'],
-    ['chat', 'Diskusi komunitas', 'Tanya jawab dan bertukar pendapat dengan sesama pelajar.']
-  ].map(function (b) { return '<div class="benefit">' + icon(b[0]) + '<h4>' + b[1] + '</h4><p>' + b[2] + '</p></div>'; }).join('');
+  var features = [
+    ['target', 'Mulai dari level yang tepat', 'Placement test singkat menentukan level awal, jadi Anda tidak mengulang materi yang sudah dikuasai.'],
+    ['grammar', 'Penjelasan yang mudah diikuti', 'Materi dalam bahasa Inggris sederhana, lengkap dengan catatan bahasa Indonesia dan contoh kalimat.'],
+    ['pen', 'Latihan yang langsung dinilai', 'Setiap modul punya minimal 10 soal dari 8 jenis, dengan pembahasan setelah Anda lulus.'],
+    ['volume', 'Dengar pelafalannya', 'Ketuk ikon suara di daftar kata dan contoh kalimat untuk mendengar cara mengucapkannya.'],
+    ['chart', 'Progres yang terlihat', 'Nilai, waktu belajar, hari beruntun, dan progres per level tercatat di dashboard.'],
+    ['chat', 'Tanya sesama pelajar', 'Diskusikan soal yang membingungkan di panel diskusi per modul.']
+  ].map(function (b) { return '<div class="feature">' + icon(b[0]) + '<div><h4>' + b[1] + '</h4><p>' + b[2] + '</p></div></div>'; }).join('');
+  var open = !S.pub || S.pub.registration_open;
   publicShell(
     '<section class="hero">' +
       '<div class="hero-text">' +
-        '<span class="pill">' + icon('award') + ' CEFR A1 → C2</span>' +
-        '<h1>Kuasai <span class="hl-g">Grammar</span> & <span class="hl-v">Vocabulary</span> bahasa Inggris, selangkah demi selangkah.</h1>' +
-        '<p>DIXIGRAM membimbing Anda dari pemula sampai mahir dengan 120 modul interaktif, kuis bernilai otomatis, dan jalur belajar yang menyesuaikan level Anda.</p>' +
+        '<h1>Belajar grammar dan vocabulary bahasa Inggris, dari A1 sampai C2.</h1>' +
+        '<p class="lead">' + total + ' modul bertahap, kuis yang dinilai otomatis, dan placement test yang menentukan dari mana Anda mulai. Gratis untuk dipelajari.</p>' +
         '<div class="hero-cta">' +
-          ((!S.pub || S.pub.registration_open) ? '<button class="btn primary lg" data-go="register">Mulai belajar gratis ' + icon('right') + '</button>' : '') +
-          '<button class="btn ghost lg" data-go="login">Saya sudah punya akun</button>' +
+          (open ? '<button class="btn primary lg" data-go="register">Daftar dan mulai belajar</button>' : '') +
+          '<button class="btn ghost lg" data-go="login">Masuk</button>' +
         '</div>' +
         '<button class="link-btn" id="see-curriculum">' + icon('list') + ' Lihat kurikulum lengkap</button>' +
+        '<dl class="hero-facts"><div><dt>' + total + '</dt><dd>modul materi</dd></div><div><dt>1.380</dt><dd>soal latihan</dd></div><div><dt>6</dt><dd>level CEFR</dd></div></dl>' +
       '</div>' +
       '<div class="hero-visual">' +
-        '<div class="bento-mini">' +
-          '<div class="bm big glass"><span class="bm-label">Progres keseluruhan</span>' + ring(68, 'brand') + '</div>' +
-          '<div class="bm g"><span class="chip grammar">Grammar</span><b>Present Perfect</b><small>B1 · 12 soal</small></div>' +
-          '<div class="bm v"><span class="chip vocab">Vocabulary</span><b>Phrasal Verbs</b><small>B2 · 12 soal</small></div>' +
-          '<div class="bm s">' + icon('fire') + '<b>7 hari</b><small>streak</small></div>' +
-          '<div class="bm s">' + icon('award') + '<b>92</b><small>Excellent</small></div>' +
-        '</div>' +
+        '<figure class="fix-card" aria-label="Contoh soal temukan kesalahan">' +
+          '<div class="fix-head"><span class="chip grammar">' + icon('search') + 'Temukan kesalahan</span><span class="lv-dot lv-B1">B1</span></div>' +
+          '<p class="fix-sent">She <span class="fix-wrong">have</span><span class="fix-ins"><b>has</b></span> been learning English <span class="fix-hl">since 2020</span>.</p>' +
+          '<div class="fix-note">' + icon('check') + '<span><b>Present perfect continuous.</b> Subjek <i>she</i> memakai <i>has</i>, dan <i>since</i> menunjukkan titik awal waktu.</span></div>' +
+          '<div class="fix-foot"><span>Soal 3 dari 12</span><span>Grammar · G-B1-02</span></div>' +
+        '</figure>' +
       '</div>' +
     '</section>' +
-    '<section class="section"><h2 class="section-title">Kenapa DIXIGRAM?</h2><div class="benefits">' + benefits + '</div></section>' +
-    '<section class="section"><h2 class="section-title">Enam level CEFR</h2><p class="section-sub">Setiap level berisi 10 modul Grammar dan 10 modul Vocabulary.</p><div class="level-grid">' + levelCards + '</div></section>' +
-    '<section class="section steps-sec"><h2 class="section-title">Cara belajar</h2><div class="steps">' +
-      [['1', 'Placement test', 'Ikuti tes singkat untuk menentukan level awal Anda.'], ['2', 'Pelajari materi', 'Baca penjelasan, contoh, dan catatan penting.'], ['3', 'Kerjakan kuis', 'Dapatkan nilai dan pembahasan secara instan.'], ['4', 'Buka modul berikutnya', 'Lulus dengan nilai minimal ' + ((S.pub && S.pub.passing_score) || 70) + ' untuk melanjutkan.']]
-        .map(function (s) { return '<div class="step"><span class="step-n">' + s[0] + '</span><h4>' + s[1] + '</h4><p>' + s[2] + '</p></div>'; }).join('') +
-    '</div></section>' +
-    '<section class="section cta-band glass"><div><h2>Siap mulai?</h2><p>Buat akun gratis dan ikuti placement test sekarang.</p></div>' +
-      ((!S.pub || S.pub.registration_open) ? '<button class="btn primary lg" data-go="register">Daftar gratis</button>' : '<button class="btn primary lg" data-go="login">Masuk</button>') + '</section>'
+    '<section class="section"><h2 class="section-title">Enam level, naik satu anak tangga setiap kali</h2><p class="section-sub">Setiap level berisi 10 modul Grammar dan 10 modul Vocabulary. Modul berikutnya terbuka setelah Anda lulus kuis dengan nilai minimal ' + ((S.pub && S.pub.passing_score) || 70) + '.</p><ol class="stairs">' + stairs + '</ol></section>' +
+    '<section class="section"><h2 class="section-title">Yang Anda dapatkan</h2><div class="features">' + features + '</div></section>' +
+    '<section class="section"><h2 class="section-title">Cara belajar di DIXIGRAM</h2><ol class="steps">' +
+      [['1', 'Ikuti placement test', 'Sekitar ' + ((S.pub && S.pub.placement_time_min) || 30) + ' menit untuk menentukan level awal Anda.'], ['2', 'Baca materinya', 'Penjelasan, pola kalimat, contoh, dan catatan kesalahan umum.'], ['3', 'Kerjakan kuisnya', 'Nilai keluar saat itu juga.'], ['4', 'Buka modul berikutnya', 'Lulus dengan nilai minimal ' + ((S.pub && S.pub.passing_score) || 70) + ' untuk melanjutkan.']]
+        .map(function (st) { return '<li class="step"><span class="step-n">' + st[0] + '</span><h4>' + st[1] + '</h4><p>' + st[2] + '</p></li>'; }).join('') +
+    '</ol></section>' +
+    '<section class="section"><div class="cta-band"><div><h2>Mulai dari level Anda hari ini</h2><p>Buat akun gratis, lalu ikuti placement test.</p></div>' +
+      (open ? '<button class="btn primary lg" data-go="register">Daftar gratis</button>' : '<button class="btn primary lg" data-go="login">Masuk</button>') + '</div></section>'
   );
   $('#see-curriculum').addEventListener('click', showCurriculum);
 };
@@ -696,8 +822,14 @@ function ring(pct, cls, size) {
 function bar(pct, cls) { return '<div class="bar ' + (cls || '') + '"><i style="width:' + Math.max(0, Math.min(100, pct)) + '%"></i></div>'; }
 
 /* ---------------- AUTH ---------------- */
+function authSide(title, quote, note) {
+  return '<aside class="auth-side"><h2>' + title + '</h2><p class="auth-quote">' + quote + '</p><small>' + note + '</small>' +
+    '<div class="mini-stairs" aria-hidden="true">' + LEVELS.map(function (l) { return '<i>' + l + '</i>'; }).join('') + '</div></aside>';
+}
+
 PAGES.login = function () {
-  publicShell('<section class="auth-wrap"><form class="auth-card glass" id="login-form" data-allow-clipboard novalidate>' +
+  publicShell('<section class="auth-wrap">' + authSide('Lanjutkan dari modul terakhir Anda.', 'She <span class="mark">has been learning</span> English every day.', 'Contoh present perfect continuous, level B1.') +
+    '<form class="auth-card" id="login-form" data-allow-clipboard novalidate>' +
     logoImg('logo lg') + '<h2>Selamat datang kembali</h2><p class="muted">Masuk untuk melanjutkan belajar.</p>' +
     '<div class="auth-notice" id="login-notice"' + (S.loginNotice ? '' : ' hidden') + '>' + icon('info') + '<span>' + esc(S.loginNotice || '') + '</span></div>' +
     '<label>Email<input type="email" name="email" autocomplete="email" required placeholder="nama@email.com"></label>' +
@@ -724,27 +856,43 @@ PAGES.login = function () {
 };
 
 PAGES.register = function () {
-  if (S.pub && !S.pub.registration_open) { publicShell('<section class="auth-wrap"><div class="auth-card glass">' + icon('lock', 'big') + '<h2>Pendaftaran ditutup</h2><p>Admin sedang menutup pendaftaran pengguna baru.</p><button class="btn primary" data-go="login">Masuk</button></div></section>'); return; }
-  publicShell('<section class="auth-wrap"><form class="auth-card glass" id="reg-form" data-allow-clipboard novalidate>' +
+  if (S.pub && !S.pub.registration_open) { publicShell('<section class="auth-wrap solo"><div class="auth-card">' + icon('lock', 'big') + '<h2>Pendaftaran ditutup</h2><p>Admin sedang menutup pendaftaran pengguna baru.</p><button class="btn primary" data-go="login">Masuk</button></div></section>'); return; }
+  var needChallenge = !S.pub || S.pub.register_challenge !== false;
+  publicShell('<section class="auth-wrap">' + authSide('Satu akun untuk 120 modul, A1 sampai C2.', 'By the end of this year, I <span class="mark">will have finished</span> level B2.', 'Contoh future perfect, level B2.') +
+    '<form class="auth-card" id="reg-form" data-allow-clipboard novalidate>' +
     logoImg('logo lg') + '<h2>Buat akun DIXIGRAM</h2><p class="muted">Gratis. Setelah mendaftar Anda akan mengikuti placement test.</p>' +
     '<label>Nama lengkap<input name="name" autocomplete="name" required maxlength="60" placeholder="Nama Anda"></label>' +
     '<label>Email<input type="email" name="email" autocomplete="email" required placeholder="nama@email.com"></label>' +
-    '<label>Password<div class="pw"><input type="password" name="password" autocomplete="new-password" required placeholder="Min. 8 karakter, huruf & angka"><button type="button" class="icon-btn" data-pw>' + icon('eye') + '</button></div></label>' +
+    '<label>Password<div class="pw"><input type="password" name="password" autocomplete="new-password" required placeholder="Min. 8 karakter, huruf & angka"><button type="button" class="icon-btn" data-pw aria-label="Tampilkan password">' + icon('eye') + '</button></div><div class="pw-meter" id="pw-meter" data-s="0"><i></i><i></i><i></i><i></i></div></label>' +
     '<label>Ulangi password<input type="password" name="password2" autocomplete="new-password" required></label>' +
-    '<button class="btn primary block lg" type="submit">Daftar & mulai</button>' +
+    '<label class="hp-field" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label>' +
+    (needChallenge ? '<div class="challenge">' + icon('shield') + '<b id="ch-q">Memuat soal...</b><input name="challenge" inputmode="numeric" autocomplete="off" maxlength="3" placeholder="Jawab" aria-label="Jawaban verifikasi"></div>' : '') +
+    '<button class="btn primary block lg" type="submit">Daftar dan mulai</button>' +
     '<p class="auth-alt">Sudah punya akun? <a href="javascript:void(0)" data-go="login">Masuk</a></p>' +
     '</form></section>');
   bindPw();
+  var chId = null;
+  var loadChallenge = function () {
+    if (!needChallenge) return;
+    api('getChallenge').then(function (c) { chId = c.challenge_id; $('#ch-q').textContent = c.question; }).catch(function () { $('#ch-q').textContent = 'Soal gagal dimuat'; });
+  };
+  loadChallenge();
+  $('#reg-form').password.addEventListener('input', function (e) {
+    var v = e.target.value, sc = 0;
+    if (v.length >= 8) sc++; if (/[A-Za-z]/.test(v) && /\d/.test(v)) sc++; if (v.length >= 12) sc++; if (/[^A-Za-z0-9]/.test(v) || (/[a-z]/.test(v) && /[A-Z]/.test(v))) sc++;
+    $('#pw-meter').setAttribute('data-s', v ? Math.max(1, sc) : 0);
+  });
   $('#reg-form').addEventListener('submit', function (e) {
     e.preventDefault();
     var f = e.target, btn = f.querySelector('button[type=submit]');
-    var d = { name: f.name.value.trim(), email: f.email.value.trim(), password: f.password.value };
+    var d = { name: f.name.value.trim(), email: f.email.value.trim(), password: f.password.value, website: f.website.value };
+    if (needChallenge) { d.challenge_id = chId; d.challenge_answer = f.challenge.value.trim(); if (!d.challenge_answer) return toast('Jawab soal verifikasi dulu.', 'warn'); }
     if (d.name.length < 2) return toast('Nama minimal 2 karakter.', 'warn');
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(d.email)) return toast('Format email tidak valid.', 'warn');
     if (d.password.length < 8 || !/[A-Za-z]/.test(d.password) || !/\d/.test(d.password)) return toast('Password minimal 8 karakter, berisi huruf dan angka.', 'warn');
     if (d.password !== f.password2.value) return toast('Konfirmasi password tidak sama.', 'warn');
     setBusy(btn, true, 'Membuat akun...');
-    api('register', d).then(afterAuth).catch(function (err) { setBusy(btn, false); toast(err.message, 'error'); });
+    api('register', d).then(afterAuth).catch(function (err) { setBusy(btn, false); toast(err.message, 'error'); if (needChallenge) { f.challenge.value = ''; loadChallenge(); } });
   });
 };
 
@@ -786,7 +934,7 @@ PAGES.dashboard = function () {
         '<small>' + statusLabel(n.status) + (n.best !== null ? ' · nilai terbaik ' + n.best : '') + '</small><span class="go">' + icon('right') + '</span></button>';
     };
     var recent = d.recent.length ? d.recent.map(function (a) {
-      return '<li><span class="score-pill ' + scoreClass(a.score) + '">' + a.score + '</span><div><b>' + esc(a.title) + '</b><small>' + a.category + ' · ' + a.level + ' · ' + timeAgo(a.created_at) + '</small></div></li>';
+      return '<li><span class="score-pill ' + scoreClass(a.score) + '">' + a.score + '</span><div><b>' + esc(a.title) + '</b><small>' + a.category + ' · ' + a.level + ' · ' + timeAgo(a.created_at) + (a.flag ? ' · <span class="flagged">tidak dihitung</span>' : '') + '</small></div></li>';
     }).join('') : '<li class="muted">Belum ada aktivitas. Mulai modul pertama Anda!</li>';
     var html =
       (d.announcement ? '<div class="announce">' + icon('info') + '<span>' + esc(d.announcement) + '</span></div>' : '') +
@@ -796,8 +944,8 @@ PAGES.dashboard = function () {
           (d.placement.can_retake ? 'Anda bisa mengulang tes kapan saja untuk memperbarui level.' : 'Tes bisa diulang mulai ' + fmtDate(d.placement.next_allowed) + '.') + '</p></div>' +
           '<button class="btn primary" data-go="placement">' + (d.placement.can_retake ? 'Ulangi placement test' : 'Lihat hasil tes') + '</button></div>') +
       '<div class="bento">' +
-        '<div class="tile welcome glass span-2">' +
-          '<div><p class="muted">' + greet + ',</p><h2>' + esc(first) + ' 👋</h2><p>Level Anda saat ini <b>' + d.current_level + ' · ' + LEVEL_NAMES[d.current_level] + '</b>' + (d.placement.done ? ' (placement: ' + d.placement.level + ')' : '') + '</p></div>' +
+        '<div class="tile welcome span-2" data-level="' + d.current_level + '">' +
+          '<div><p class="muted">' + greet + ',</p><h2>' + esc(first) + '</h2><span class="lvl-now lv-' + d.current_level + '"><span class="lv-dot">' + d.current_level + '</span>Sedang di level ' + LEVEL_NAMES[d.current_level] + '</span></div>' +
           '<div class="welcome-ring">' + ring(d.overall.percent, 'brand', 112) + '<small>' + d.overall.completed + ' dari ' + d.overall.total + ' modul</small></div>' +
         '</div>' +
         '<div class="tile cat grammar"><div class="tile-head">' + icon('grammar') + '<span>Grammar</span></div><b class="big-num">' + gp + '%</b>' + bar(gp, 'grammar') + '<small>' + g.completed + '/' + g.total + ' modul selesai</small></div>' +
@@ -896,7 +1044,7 @@ PAGES.lesson = function (id) {
       .map(function (n) { return '<div class="note-card note-' + n[0] + '"><h4>' + icon(n[1]) + n[2] + '</h4><ul>' + notes[n[0]].map(function (t) { return '<li>' + dxInline(t) + '</li>'; }).join('') + '</ul></div>'; }).join('');
     var canQuiz = !!(S.user && S.user.placement_level);
     var html =
-      '<div class="lesson-hero ' + ck + '">' +
+      '<div class="lesson-hero ' + ck + '" data-level="' + m.level + '">' +
         '<div class="lh-tags"><span class="chip ' + ck + '">' + m.category + '</span><span class="chip">' + m.level + ' · ' + LEVEL_NAMES[m.level] + '</span><span class="chip">' + esc(m.difficulty) + '</span><span class="chip">' + icon('clock') + '±' + m.minutes + ' menit</span></div>' +
         '<h2>' + esc(m.title) + '</h2><p class="lh-sub">' + esc(m.title_id) + '</p>' +
         '<div class="lh-status"><span class="st st-' + p.status + '">' + statusLabel(p.status) + '</span>' + (p.best !== null && p.best !== undefined ? '<span>Nilai terbaik: <b>' + p.best + '</b></span>' : '') + '<span>' + p.attempts + ' percobaan</span><span>' + m.question_count + ' soal</span></div>' +
@@ -907,7 +1055,7 @@ PAGES.lesson = function (id) {
         (m.formulas && m.formulas.length ? sec('layers', 'Pola kalimat', '<div class="formulas">' + m.formulas.map(function (f) { return '<code>' + esc(f) + '</code>'; }).join('') + '</div>') : '') +
         vocab +
         sec('list', 'Contoh kalimat', '<div class="examples">' + m.examples.map(function (x, i) {
-          return '<div class="ex"><span class="ex-n">' + (i + 1) + '</span><div><div class="ex-en">' + esc(x.en) + ' <button class="icon-btn xs" data-say="' + esc(x.en) + '" aria-label="Dengar">' + icon('volume') + '</button></div><div class="ex-id">' + esc(x.id) + '</div>' + (x.note ? '<div class="ex-note">' + esc(x.note) + '</div>' : '') + '</div></div>';
+          return '<div class="ex"><span class="ex-n">' + (i + 1) + '</span><div><div class="ex-en" lang="en">' + esc(x.en) + ' <button class="icon-btn xs" data-say="' + esc(x.en) + '" aria-label="Dengar">' + icon('volume') + '</button></div><div class="ex-id">' + esc(x.id) + '</div>' + (x.note ? '<div class="ex-note">' + esc(x.note) + '</div>' : '') + '</div></div>';
         }).join('') + '</div>') +
         (noteBlock ? sec('bulb', 'Catatan penting', '<div class="notes-grid">' + noteBlock + '</div>') : '') +
       '</article>' +
@@ -933,7 +1081,7 @@ PAGES.quiz = function (id) {
   if (S.quiz && S.quiz.active && S.quiz.id === id) { drawQuiz(); return; }
   shell(loadingView('Menyiapkan kuis...'), { title: 'Kuis', focus: true });
   api('getQuiz', { id: id }).then(function (q) {
-    S.quiz = { id: id, active: true, data: q, answers: {}, flags: {}, idx: 0, start: Date.now(), limit: q.time_limit_min * 60, switches: 0, submitting: false };
+    S.quiz = { id: id, active: true, data: q, answers: {}, flags: {}, idx: 0, dir: '', start: Date.now(), limit: q.time_limit_min * 60, switches: 0, submitting: false };
     Guard.startQuiz(S.pub && S.pub.anti_cheat ? q.max_tab_switches : 0, function (n) {
       S.quiz.switches = n;
       var max = q.max_tab_switches;
@@ -957,7 +1105,7 @@ function drawQuiz() {
         (S.settings.show_timer !== false ? '<span class="timer el" id="t-el" title="Waktu berjalan">' + icon('play') + '<b>00:00</b></span>' : '') + '</div>' +
     '</div>' +
     '<div class="quiz-progress">' + bar(answered / qs.length * 100, catKey(d.module.category)) + '<small>' + answered + '/' + qs.length + ' terjawab</small></div>' +
-    '<div class="quiz-layout"><div class="q-main"><div class="q-card glass" id="q-card">' + questionHtml(q, Q.idx, qs.length) + '</div>' +
+    '<div class="quiz-layout"><div class="q-main"><div class="q-card ' + (Q.dir ? 'go-' + Q.dir : '') + '" id="q-card" lang="en">' + questionHtml(q, Q.idx, qs.length) + '</div>' +
     '<div class="q-bottom"><button class="btn ghost" id="q-prev" ' + (Q.idx === 0 ? 'disabled' : '') + '>' + icon('left') + '<span class="hide-sm"> Sebelumnya</span></button>' +
       '<button class="btn ghost" id="q-flag">' + icon('flag') + (Q.flags[q.id] ? ' Hapus tanda' : ' Tandai') + '</button>' +
       (Q.idx < qs.length - 1 ? '<button class="btn primary" id="q-next">Berikutnya ' + icon('right') + '</button>' : '<button class="btn primary" id="q-finish">' + icon('send') + ' Kumpulkan</button>') + '</div></div>' +
@@ -969,9 +1117,9 @@ function drawQuiz() {
     '<button class="btn ghost block" id="q-quit">Keluar dari kuis</button></aside></div>';
   shell(html, { title: 'Kuis', focus: true });
   bindQuestion(q);
-  $$('[data-qi]').forEach(function (b) { b.addEventListener('click', function () { saveTyped(q); Q.idx = Number(b.getAttribute('data-qi')); drawQuiz(); }); });
-  $('#q-prev').addEventListener('click', function () { saveTyped(q); if (Q.idx > 0) { Q.idx--; drawQuiz(); } });
-  var nx = $('#q-next'); if (nx) nx.addEventListener('click', function () { saveTyped(q); Q.idx++; drawQuiz(); });
+  $$('[data-qi]').forEach(function (b) { b.addEventListener('click', function () { saveTyped(q); var n = Number(b.getAttribute('data-qi')); Q.dir = n > Q.idx ? 'next' : n < Q.idx ? 'prev' : ''; Q.idx = n; drawQuiz(); }); });
+  $('#q-prev').addEventListener('click', function () { saveTyped(q); if (Q.idx > 0) { Q.idx--; Q.dir = 'prev'; drawQuiz(); } });
+  var nx = $('#q-next'); if (nx) nx.addEventListener('click', function () { saveTyped(q); Q.idx++; Q.dir = 'next'; drawQuiz(); });
   var fin = $('#q-finish'); if (fin) fin.addEventListener('click', function () { saveTyped(q); trySubmit(); });
   $('#q-submit').addEventListener('click', function () { saveTyped(q); trySubmit(); });
   $('#q-flag').addEventListener('click', function () { Q.flags[q.id] = !Q.flags[q.id]; drawQuiz(); });
@@ -989,7 +1137,7 @@ function tick() {
   if (!Q || !Q.active) return;
   var el = (Date.now() - Q.start) / 1000, left = Q.limit - el;
   var tl = $('#t-left b'), te = $('#t-el b');
-  if (tl) { tl.textContent = fmtClock(left); $('#t-left').classList.toggle('warn', left <= 60); }
+  if (tl) { tl.textContent = fmtClock(left); $('#t-left').classList.toggle('warn', left <= 60); $('#t-left').classList.toggle('low', left > 60 && left <= Q.limit * 0.25); }
   if (te) te.textContent = fmtClock(el);
   if (left <= 0 && !Q.submitting) { toast('Waktu habis! Kuis dikumpulkan otomatis.', 'warn'); submitQuiz(true); }
 }
@@ -1010,8 +1158,8 @@ function questionHtml(q, i, n) {
   body += '<div class="q-prompt">' + esc(q.prompt).replace(/_{3,}/g, '<span class="blank">_____</span>') + '</div>';
   if (q.options) {
     body += '<div class="options ' + (q.type === 'error' ? 'segments' : '') + '">' + q.options.map(function (o, k) {
-      return '<button class="opt ' + (v === o ? 'sel' : '') + '" data-opt="' + esc(o) + '"><span class="opt-k">' + String.fromCharCode(65 + k) + '</span><span>' + esc(o) + '</span></button>';
-    }).join('') + '</div>';
+      return '<button class="opt ' + (v === o ? 'sel' : '') + '" data-opt="' + esc(o) + '" aria-pressed="' + (v === o) + '"><span class="opt-k">' + String.fromCharCode(65 + k) + '</span><span>' + esc(o) + '</span></button>';
+    }).join('') + '</div><p class="kbd-hint hide-sm">Pintasan: <kbd>A</kbd>–<kbd>' + String.fromCharCode(64 + q.options.length) + '</kbd> memilih jawaban, <kbd>←</kbd> <kbd>→</kbd> pindah soal.</p>';
   } else if (q.type === 'match') {
     var m = v || {};
     body += '<div class="match">' + q.left.map(function (l, k) {
@@ -1024,12 +1172,25 @@ function questionHtml(q, i, n) {
   return head + body;
 }
 
+/* keyboard: A–D (or 1–4) choose an option, arrows move between questions */
+document.addEventListener('keydown', function (e) {
+  var Q = S.quiz;
+  if (!Q || !Q.active || S.route.name !== 'quiz' || $('#modal') || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target && e.target.closest && e.target.closest('input, textarea, select')) return;
+  var k = (e.key || '').toLowerCase();
+  var opts = $$('[data-opt]');
+  var idx = 'abcdef'.indexOf(k) >= 0 ? 'abcdef'.indexOf(k) : '123456'.indexOf(k);
+  if (opts.length && idx >= 0 && idx < opts.length) { e.preventDefault(); opts[idx].click(); return; }
+  if (k === 'arrowright') { var n = $('#q-next'); if (n) { e.preventDefault(); n.click(); } }
+  if (k === 'arrowleft') { var p = $('#q-prev'); if (p && !p.disabled) { e.preventDefault(); p.click(); } }
+});
+
 function bindQuestion(q) {
   var Q = S.quiz;
   $$('[data-opt]').forEach(function (b) {
     b.addEventListener('click', function () {
       Q.answers[q.id] = b.getAttribute('data-opt');
-      $$('[data-opt]').forEach(function (x) { x.classList.toggle('sel', x === b); });
+      $$('[data-opt]').forEach(function (x) { x.classList.toggle('sel', x === b); x.setAttribute('aria-pressed', x === b); });
       refreshNav();
     });
   });
@@ -1079,10 +1240,15 @@ function submitQuiz(auto) {
   $('#page').innerHTML = loadingView('Menilai jawaban Anda...');
   var answers = {};
   Q.data.questions.forEach(function (q) { if (isAnswered(Q.answers[q.id], q)) answers[q.id] = Q.answers[q.id]; });
-  api('submitQuiz', { id: Q.id, answers: answers, duration_sec: Math.round((Date.now() - Q.start) / 1000), tab_switches: Q.switches, auto_submitted: !!auto })
-    .then(function (r) { S.result = r; Q.active = false; S.quiz = null; S.modules = null; go('result', true); })
+  api('submitQuiz', { id: Q.id, quiz_token: Q.data.quiz_token, answers: answers, tab_switches: Q.switches, auto_submitted: !!auto })
+    .then(function (r) { S.result = r; S.result.fresh = true; Q.active = false; S.quiz = null; S.modules = null; go('result', true); })
     .catch(function (e) {
       Q.submitting = false;
+      if (e.code === 'QUIZ_SESSION') {
+        Q.active = false; S.quiz = null;
+        $('#page').innerHTML = errorView(e.message, false) + '<div class="center"><button class="btn primary" data-go="quiz/' + Q.id + '">' + icon('refresh') + ' Mulai kuis lagi</button></div>';
+        bindShell(); return;
+      }
       $('#page').innerHTML = errorView(e.message, false) + '<div class="center"><button class="btn primary" id="retry-submit">' + icon('refresh') + ' Kirim ulang jawaban</button></div>';
       $('#retry-submit').addEventListener('click', function () { submitQuiz(auto); });
     });
@@ -1108,6 +1274,7 @@ PAGES.result = function () {
         '<p class="rh-msg">' + (r.passed ? icon('check') + ' Selamat! Anda lulus (minimal ' + r.passing_score + ').' : icon('info') + ' Belum lulus. Butuh nilai minimal ' + r.passing_score + ' untuk membuka modul berikutnya.') + '</p>' +
       '</div>' +
     '</div>' +
+    (r.flag_message ? '<div class="flag-banner">' + icon('alert') + '<span>' + esc(r.flag_message) + '</span></div>' : '') +
     (r.newly_unlocked ? '<div class="unlock-banner">' + icon('award') + '<span>Modul baru terbuka: <b>' + esc(r.newly_unlocked.id + ' · ' + r.newly_unlocked.title) + '</b></span></div>' : '') +
     '<div class="result-actions"><button class="btn primary" data-go="quiz/' + r.module.id + '">' + icon('refresh') + ' Ulangi kuis</button>' +
       '<button class="btn ghost" data-go="lesson/' + r.module.id + '">' + icon('grammar') + ' Pelajari lagi</button>' +
@@ -1115,16 +1282,18 @@ PAGES.result = function () {
     '<div class="review-head"><h3>Pembahasan</h3><div class="seg">' + [['all', 'Semua'], ['wrong', 'Salah (' + (r.total - r.correct) + ')'], ['right', 'Benar (' + r.correct + ')']].map(function (f) {
       return '<button class="' + (filter === f[0] ? 'on' : '') + '" data-rf="' + f[0] + '">' + f[1] + '</button>';
     }).join('') + '</div></div>' +
+    (r.review_locked ? '<div class="review-locked">' + icon('lock') + '<p><b>Kunci jawaban dan pembahasan terbuka setelah Anda lulus modul ini.</b><br><span class="muted">Anda tetap bisa melihat soal mana yang benar dan salah. Pelajari lagi materinya, lalu coba kuisnya sekali lagi.</span></p></div>' : '') +
     '<div class="review-list">' + (items.length ? items.map(function (x) {
       var n = r.results.indexOf(x) + 1;
       return '<div class="review ' + (x.correct ? 'ok' : 'bad') + '"><div class="rv-head"><span class="rv-n">' + n + '</span><span class="rv-st">' + (x.correct ? icon('check') + 'Benar' : icon('x') + 'Salah') + '</span><span class="chip">' + (TYPE_LABEL[x.type] || x.type) + '</span></div>' +
         (x.passage ? '<div class="passage sm">' + esc(x.passage) + '</div>' : '') +
         '<p class="rv-q">' + esc(x.prompt) + '</p>' +
-        '<div class="rv-ans"><div><small>Jawaban Anda</small><p class="' + (x.correct ? 'good' : 'wrong') + '">' + givenText(x) + '</p></div>' + (!x.correct ? '<div><small>Jawaban benar</small><p class="good">' + esc(x.correct_answer) + '</p></div>' : '') + '</div>' +
-        '<div class="rv-exp">' + icon('bulb') + '<span>' + esc(x.explanation) + '</span></div>' +
+        '<div class="rv-ans"><div><small>Jawaban Anda</small><p class="' + (x.correct ? 'good' : 'wrong') + '">' + givenText(x) + '</p></div>' + (!x.correct && x.correct_answer ? '<div><small>Jawaban benar</small><p class="good">' + esc(x.correct_answer) + '</p></div>' : '') + '</div>' +
+        (x.explanation ? '<div class="rv-exp">' + icon('bulb') + '<span>' + esc(x.explanation) + '</span></div>' : '') +
         (x.misconception && !x.correct ? '<div class="rv-mis">' + icon('alert') + '<span>' + esc(x.misconception) + '</span></div>' : '') + '</div>';
     }).join('') : '<p class="muted center">Tidak ada soal pada filter ini.</p>') + '</div>';
   shell(html, { title: 'Hasil kuis', subtitle: r.module.title, back: true });
+  if (r.fresh) { r.fresh = false; if (r.passed) later(250, confetti); }
   $$('[data-rf]').forEach(function (b) { b.addEventListener('click', function () { S.resultFilter = b.getAttribute('data-rf'); PAGES.result(); }); });
 };
 
@@ -1485,7 +1654,7 @@ function renderAdmin() {
   $('#app').innerHTML =
     '<div class="admin-area admin-shell">' +
       '<header class="admin-top glass"><div class="brand-btn">' + logoImg('logo') + '<span class="brand-name">DIXIGRAM <small>Admin</small></span></div>' +
-        '<div class="topbar-actions"><button class="btn ghost sm" id="adm-exit">' + icon('left') + ' Ke aplikasi</button><button class="btn danger sm" id="adm-logout">' + icon('logout') + '<span class="hide-sm"> Keluar admin</span></button><button class="icon-btn" id="menu-btn">' + icon('dots') + '</button></div></header>' +
+        headerInfo() + '<div class="topbar-actions"><button class="btn ghost sm" id="adm-exit">' + icon('left') + ' Ke aplikasi</button><button class="btn danger sm" id="adm-logout">' + icon('logout') + '<span class="hide-sm"> Keluar admin</span></button><button class="icon-btn" id="menu-btn">' + icon('dots') + '</button></div></header>' +
       '<nav class="admin-tabs">' + ADMIN_TABS.map(function (t) { return '<button class="' + (t[0] === tab ? 'on' : '') + '" data-tab="' + t[0] + '">' + icon(t[1]) + '<span>' + t[2] + '</span></button>'; }).join('') + '</nav>' +
       '<main class="admin-main" id="adm">' + loadingView() + '</main>' +
     '</div>';
@@ -1496,6 +1665,8 @@ function renderAdmin() {
     S.adminToken = null; store.del('admin', true); go(S.token ? 'dashboard' : ''); toast('Keluar dari panel admin.', 'info');
   });
   var mb = $('#menu-btn'); mb.addEventListener('click', function (e) { e.stopPropagation(); toggleMenu(mb); });
+  $$('[data-loc]').forEach(function (b) { b.addEventListener('click', function () { Geo.refresh(); }); });
+  HeaderInfo.paint();
   ADMIN[tab]();
 }
 
