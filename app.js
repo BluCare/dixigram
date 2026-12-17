@@ -64,6 +64,9 @@ function dxMarkdown(md) {
 var CFG = window.DIXI_CONFIG || {};
 var VERSION = (typeof APP_VERSION !== 'undefined') ? APP_VERSION : '1.7.0';
 var IS_GAS = !!(window.google && google.script && google.script.run);
+/* Android app (WebView): the native side injects window.DixigramAndroid before the page loads */
+var NATIVE = (window.DixigramAndroid && typeof window.DixigramAndroid.savePdf === 'function') ? window.DixigramAndroid : null;
+var IS_ANDROID = !!NATIVE;
 var LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
 var LEVEL_NAMES = { A1: 'Beginner', A2: 'Elementary', B1: 'Intermediate', B2: 'Upper Intermediate', C1: 'Advanced', C2: 'Proficiency' };
 var LEVEL_DESC = {
@@ -253,6 +256,16 @@ function modal(opts) {
 }
 function closeModal() { var m = $('#modal'); if (m) m.remove(); }
 
+/* Android back button: the app asks first; true = handled here (menu or dialog closed, quiz asks before leaving) */
+window.dxAndroidBack = function () {
+  if ($('#dot-menu')) { closeMenu(); return true; }
+  var m = $('#modal');
+  if (m) { var x = m.querySelector('.modal-head [data-close]'); if (x) x.click(); return true; }
+  var quit = $('#q-quit');
+  if (S.route && S.route.name === 'quiz' && quit) { quit.click(); return true; }
+  return false;
+};
+
 function confirmBox(title, message, okText, danger) {
   return new Promise(function (resolve) {
     var m = modal({
@@ -281,9 +294,11 @@ function errorView(msg, retry) {
 /* ---------- theme ---------- */
 function applyTheme(pref) {
   pref = pref || store.get('theme') || 'system';
-  var dark = pref === 'dark' || (pref === 'system' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+  // in the Android app "system" means light: the app opens in light mode unless the user picks dark
+  var dark = pref === 'dark' || (pref === 'system' && !IS_ANDROID && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
   store.set('theme', pref);
+  if (NATIVE && typeof NATIVE.setDarkTheme === 'function') { try { NATIVE.setDarkTheme(dark); } catch (e) {} } // status bar colours
 }
 function toggleTheme() {
   var next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
@@ -293,8 +308,12 @@ function toggleTheme() {
 }
 
 /* ---------- fullscreen ---------- */
-function isFullscreen() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
+function isFullscreen() {
+  if (NATIVE) { try { return !!NATIVE.isFullscreen(); } catch (e) { return false; } }
+  return !!(document.fullscreenElement || document.webkitFullscreenElement);
+}
 function toggleFullscreen() {
+  if (NATIVE) { try { NATIVE.setFullscreen(!isFullscreen()); } catch (e) {} closeMenu(); return; }
   var el = document.documentElement;
   try {
     if (isFullscreen()) { (document.exitFullscreen || document.webkitExitFullscreen).call(document); }
@@ -608,14 +627,16 @@ function publicShell(content) {
 }
 
 function bindShell() {
-  $$('[data-go]').forEach(function (a) { a.addEventListener('click', function (e) { e.preventDefault(); go(a.getAttribute('data-go')); }); });
-  $$('[data-logo]').forEach(function (b) { b.addEventListener('click', logoTapped); });
-  $$('[data-back]').forEach(function (b) { b.addEventListener('click', function () { back(); }); });
-  $$('[data-refresh]').forEach(function (b) { b.addEventListener('click', function () { DX.refresh(); }); });
-  $$('[data-loc]').forEach(function (b) { b.addEventListener('click', function () { Geo.refresh(); }); });
+  // pages call this again after their content loads; bind each element only once,
+  // otherwise a button gets two handlers (the three-dot menu would open and close at once)
+  var once = function (sel, fn) { $$(sel).forEach(function (el) { if (el._dxBound) return; el._dxBound = true; fn(el); }); };
+  once('[data-go]', function (a) { a.addEventListener('click', function (e) { e.preventDefault(); go(a.getAttribute('data-go')); }); });
+  once('[data-logo]', function (b) { b.addEventListener('click', logoTapped); });
+  once('[data-back]', function (b) { b.addEventListener('click', function () { back(); }); });
+  once('[data-refresh]', function (b) { b.addEventListener('click', function () { DX.refresh(); }); });
+  once('[data-loc]', function (b) { b.addEventListener('click', function () { Geo.refresh(); }); });
+  once('#menu-btn', function (mb) { mb.addEventListener('click', function (e) { e.stopPropagation(); toggleMenu(mb); }); });
   HeaderInfo.paint();
-  var mb = $('#menu-btn');
-  if (mb) mb.addEventListener('click', function (e) { e.stopPropagation(); toggleMenu(mb); });
 }
 
 /* ---------- three-dot menu ---------- */
@@ -717,11 +738,12 @@ function boot() {
   if (!IS_GAS && window.top !== window.self) {
     try { window.top.location.href = window.location.href; } catch (e) { document.body.innerHTML = ''; return; }
   }
+  if (IS_ANDROID) document.documentElement.classList.add('is-android');
   applyTheme();
   HeaderInfo.start();
   Geo.init();
   if (window.matchMedia) {
-    try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () { if ((store.get('theme') || 'system') === 'system') { applyTheme('system'); updateWatermark(); } }); } catch (e) {}
+    try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () { if (!IS_ANDROID && (store.get('theme') || 'system') === 'system') { applyTheme('system'); updateWatermark(); } }); } catch (e) {}
   }
   Guard.init();
   document.addEventListener('fullscreenchange', closeMenu);
@@ -1508,6 +1530,12 @@ PAGES.pdf = function () {
         setBusy(b, true, 'Membuat PDF...');
         api('downloadPdf', { level: b.getAttribute('data-dl') }).then(function (f) {
           setBusy(b, false);
+          if (NATIVE) { // Android app: the native side saves the file to Downloads and opens it
+            var err = '';
+            try { err = NATIVE.savePdf(f.base64, f.filename) || ''; } catch (x) { err = 'PDF gagal disimpan di perangkat.'; }
+            if (err) toast(err, 'error'); else toast('PDF tersimpan di folder Download.', 'success');
+            return;
+          }
           var bytes = atob(f.base64), arr = new Uint8Array(bytes.length);
           for (var i = 0; i < bytes.length; i++) arr[i] = bytes.charCodeAt(i);
           var url = URL.createObjectURL(new Blob([arr], { type: 'application/pdf' }));
