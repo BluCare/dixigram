@@ -403,10 +403,13 @@ function logoTapped() {
 
 /* ---------- text to speech for pronunciation ---------- */
 function speak(text) {
+  var say = String(text).replace(/\/.*?\//g, '');
+  // Android app: the WebView has no speechSynthesis, so Android's own text-to-speech reads it
+  if (NATIVE && typeof NATIVE.speak === 'function') { try { NATIVE.speak(say, 'en-GB', 0.92); } catch (e) {} return; }
   try {
     if (!window.speechSynthesis) return toast('Perangkat ini tidak mendukung suara.', 'warn');
     speechSynthesis.cancel();
-    var u = new SpeechSynthesisUtterance(String(text).replace(/\/.*?\//g, ''));
+    var u = new SpeechSynthesisUtterance(say);
     u.lang = 'en-GB'; u.rate = 0.92;
     var v = speechSynthesis.getVoices().filter(function (x) { return /^en(-|_)/i.test(x.lang); });
     if (v.length) u.voice = v.filter(function (x) { return /GB/i.test(x.lang); })[0] || v[0];
